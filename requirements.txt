@@ -1,0 +1,16 @@
+# 核心依赖
+Django>=5.0
+scapy>=2.5.0
+requests>=2.28.0
+
+# daemon 控制 API
+fastapi>=0.100.0
+uvicorn>=0.20.0
+asgiref>=3.6.0
+
+# Linux 生产环境（可选）
+# uwsgi>=2.0
+
+# Windows 生产环境（可选）
+# waitress>=3.0 
+# whitenoise>=6.0

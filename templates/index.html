@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>来访IP查看系统</title>
+    <link rel="stylesheet" href="/static/css/custom.css">
+</head>
+
+<body class="main-page">
+    <div class="header">
+        <div class="header-left">
+            <h1>来访IP查看系统</h1>
+            <div class="control-bar">
+                <label class="ctrl-item"><span class="ctrl-label">抓包</span>
+                    <div class="switch on" id="captureSwitch" title="由独立进程控制"></div>
+                </label>
+                <button class="ctrl-btn" id="resetBtn">重置数据</button>
+            </div>
+        </div>
+        <div class="nav">
+            <a href="#" class="active" data-page="realtime">实时查看</a>
+            <a href="#" data-page="sessions">会话记录</a>
+            <a href="#" data-page="history">历史查询</a>
+            <a href="#" data-page="stats">统计分析</a>
+            <a href="/logout" class="logout">[退出]</a>
+        </div>
+    </div>
+    <div class="container">
+        <div id="page-realtime" class="page active">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="label">总入站包数</div>
+                    <div class="value blue" id="stat-total-packets">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">总会话数</div>
+                    <div class="value green" id="stat-total-sessions">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">入站IP数</div>
+                    <div class="value purple" id="stat-inbound-ips">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">出站目标数</div>
+                    <div class="value orange" id="stat-outbound-ips">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label" title="物理网卡数量（有线+无线+本地回环，不含Docker/WSL/VirtualBox等虚拟网卡）">本地连接<span
+                            style="font-size:14px;color:rgba(255,255,255,0.6)"> ⓘ</span></div>
+                    <div class="value" style="color:#fbbf24" id="stat-local-ips">-</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">协议种类</div>
+                    <div class="value orange" id="stat-protocols">-</div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="panel-header">
+                    <h2>实时流量</h2>
+                    <div class="auto-refresh">
+                        <div class="switch on" id="autoRefreshSwitch"></div><span>自动刷新</span>
+                    </div>
+                </div>
+                <div class="panel-body">
+                    <div class="realtime-list" id="realtimeList"></div>
+                </div>
+            </div>
+        </div>
+        <div id="page-sessions" class="page">
+            <div class="panel">
+                <div class="panel-header">
+                    <h2>会话聚合记录</h2>
+                </div>
+                <div class="panel-body">
+                    <div class="filters">
+                        <input type="text" id="sess-srcIp" placeholder="IP">
+                        <select id="sess-protocol">
+                            <option value="">全部协议</option>
+                            <option>TCP</option>
+                            <option>UDP</option>
+                            <option>ICMP</option>
+                            <option>ICMPv6</option>
+                            <option>DNS</option>
+                        </select>
+                        <select id="sess-direction">
+                            <option value="">全部方向</option>
+                            <option value="inbound">入站</option>
+                            <option value="outbound">出站</option>
+                            <option value="local">本地</option>
+                        </select>
+                        <input type="number" id="sess-dstPort" placeholder="端口">
+                        <input type="text" id="sess-domain" placeholder="域名">
+                        <button class="btn" id="sessSearchBtn">查询</button>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>IP</th>
+                                <th>协议</th>
+                                <th>端口</th>
+                                <th>方向</th>
+                                <th style="min-width:260px">域名</th>
+                                <th>首包时间</th>
+                                <th>末包时间</th>
+                                <th>持续(秒)</th>
+                                <th>包数</th>
+                                <th>总字节</th>
+                            </tr>
+                        </thead>
+                        <tbody id="sessTable"></tbody>
+                    </table>
+                    <div class="pagination" id="sessPagination"></div>
+                </div>
+            </div>
+        </div>
+        <div id="page-history" class="page">
+            <div class="panel">
+                <div class="panel-header">
+                    <h2>原始包记录</h2>
+                </div>
+                <div class="panel-body">
+                    <div class="filters">
+                        <input type="text" id="hist-srcIp" placeholder="IP">
+                        <select id="hist-protocol">
+                            <option value="">全部协议</option>
+                            <option>TCP</option>
+                            <option>UDP</option>
+                            <option>ICMP</option>
+                            <option>ICMPv6</option>
+                            <option>DNS</option>
+                        </select>
+                        <input type="number" id="hist-dstPort" placeholder="端口(源/目)">
+                        <select id="hist-direction">
+                            <option value="">全部方向</option>
+                            <option value="inbound">入站</option>
+                            <option value="outbound">出站</option>
+                            <option value="local">本地</option>
+                        </select>
+                        <input type="text" id="hist-domain" placeholder="域名">
+                        <input type="datetime-local" id="hist-start">
+                        <input type="datetime-local" id="hist-end">
+                        <button class="btn" id="histSearchBtn">查询</button>
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>时间</th>
+                                <th>来源IP</th>
+                                <th>目标IP</th>
+                                <th>协议</th>
+                                <th>源端口</th>
+                                <th>端口</th>
+                                <th>方向</th>
+                                <th style="min-width:260px">域名</th>
+                                <th>长度</th>
+                                <th>标志</th>
+                            </tr>
+                        </thead>
+                        <tbody id="histTable"></tbody>
+                    </table>
+                    <div class="pagination" id="histPagination"></div>
+                </div>
+            </div>
+        </div>
+        <div id="page-stats" class="page">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+                <div class="panel">
+                    <div class="panel-header">
+                        <h2>Top 入站IP (来访)</h2>
+                    </div>
+                    <div class="panel-body">
+                        <div id="topInboundChart"></div>
+                    </div>
+                </div>
+                <div class="panel">
+                    <div class="panel-header">
+                        <h2>Top 出站目标 (访问)</h2>
+                    </div>
+                    <div class="panel-body">
+                        <div id="topOutboundChart"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="panel" style="margin-top:16px">
+                <div class="panel-header">
+                    <h2>协议分布</h2>
+                </div>
+                <div class="panel-body">
+                    <div id="protoChart"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="/static/js/jquery.min.js"></script>
+    <script>
+        function getCookie(name) {
+            var cookieValue = null;
+            if (document.cookie && document.cookie !== '') {
+                var cookies = document.cookie.split(';');
+                for (var i = 0; i < cookies.length; i++) {
+                    var cookie = cookies[i].trim();
+                    if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                        cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                        break;
+                    }
+                }
+            }
+            return cookieValue;
+        }
+        var csrftoken = getCookie('csrftoken');
+
+        function csrfSafeMethod(method) {
+            return (/^(GET|HEAD|OPTIONS|TRACE)$/.test(method));
+        }
+        $.ajaxSetup({
+            beforeSend: function (xhr, settings) {
+                if (!csrfSafeMethod(settings.type) && !this.crossDomain) {
+                    xhr.setRequestHeader("X-CSRFToken", csrftoken);
+                }
+            }
+        });
+        var currentPage = { sessions: 0, history: 0 };
+        var sessLimit = 25, histLimit = 25;
+        var autoRefreshTimer = null;
+
+        $(document).ready(function () {
+            $('.nav a[data-page]').click(function (e) {
+                e.preventDefault();
+                $('.nav a').removeClass('active');
+                $(this).addClass('active');
+                $('.page').removeClass('active').hide();
+                $('#page-' + $(this).data('page')).addClass('active').show();
+                var page = $(this).data('page');
+                if (page === 'sessions') loadSessions();
+                if (page === 'history') loadHistory();
+                if (page === 'stats') loadStats();
+            });
+
+            $('#autoRefreshSwitch').click(function () {
+                $(this).toggleClass('on');
+                if ($(this).hasClass('on')) startAutoRefresh(); else stopAutoRefresh();
+            });
+
+            $('#captureSwitch').click(function () {
+                var captureOn = !$(this).hasClass('on');
+                $(this).toggleClass('on');
+                $.post('/api/capture/toggle', { action: captureOn ? 'start' : 'stop' }, function(d) {
+                    if (d.error) {
+                        alert('抓包进程未运行，请先启动 capture_daemon.py');
+                        $('#captureSwitch').removeClass('on');
+                    } else {
+                        if (d.running) $('#captureSwitch').addClass('on'); else $('#captureSwitch').removeClass('on');
+                    }
+                }).fail(function() {
+                    alert('请求失败');
+                    $('#captureSwitch').toggleClass('on');
+                });
+            });
+
+            /* 页面加载时同步抓包状态 */
+            $.get('/api/status', function(d) {
+                if (d.daemon_alive && d.running) $('#captureSwitch').addClass('on');
+                else $('#captureSwitch').removeClass('on');
+            });
+
+            $('#resetBtn').click(function () {
+                var btn = $(this);
+                if (!btn.hasClass('confirming')) {
+                    btn.addClass('confirming');
+                    btn.text('确认重置?');
+                    setTimeout(function () { btn.removeClass('confirming'); btn.text('重置数据'); }, 3000);
+                } else {
+                    btn.removeClass('confirming');
+                    btn.text('重置数据');
+                    $.post('/api/reset', { confirm: 'reset' }, function (d) {
+                        if (d.success) location.reload();
+                    });
+                }
+            });
+
+            $('#sessSearchBtn').click(function () { currentPage.sessions = 0; loadSessions(); });
+            $('#histSearchBtn').click(function () { currentPage.history = 0; loadHistory(); });
+
+            startAutoRefresh();
+            loadRealtime();
+        });
+
+        function startAutoRefresh() { if (!autoRefreshTimer) autoRefreshTimer = setInterval(loadRealtime, 2000); }
+        function stopAutoRefresh() { if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; } }
+
+        function fmtTime(t) { return t ? t.replace('T', ' ').substring(0, 19) : '-'; }
+        function fmtBytes(b) { if (!b) return '-'; if (b < 1024) return b + 'B'; if (b < 1048576) return (b / 1024).toFixed(1) + 'KB'; return (b / 1048576).toFixed(1) + 'MB'; }
+        function fmtFlags(f) {
+            if (!f) return '-';
+            return f;
+        }
+
+        function loadRealtime() {
+            $.get('/api/recent', { limit: 80 }, function (d) {
+                var list = $('#realtimeList');
+                if (!d || !d.data || d.data.length === 0) { list.html('<div class="empty">暂无数据</div>'); return; }
+                var html = '';
+                d.data.forEach(function (p) {
+                    var flags = p.flags ? ' ' + fmtFlags(p.flags) : '';
+                    html += '<div class="realtime-item">';
+                    html += '<div class="row1">';
+                    html += '<span class="time">' + fmtTime(p.timestamp) + '</span>';
+                    html += '<span class="proto"><span class="tag tag-' + p.protocol.toLowerCase() + '">' + p.protocol + '</span></span>';
+                    html += '<span class="dir-tag dir-' + p.direction + '" style="width:36px;text-align:center">' + (p.direction === 'inbound' ? '入' : (p.direction === 'outbound' ? '出' : '本')) + '</span>';
+                    html += '<span class="src">' + p.src_ip + ':' + (p.src_port || '-') + '</span>';
+                    html += '<span class="arrow">' + (p.direction === 'inbound' ? '→' : (p.direction === 'outbound' ? '←' : '⇄')) + '</span>';
+                    html += '<span class="dst">' + p.dst_ip + ':' + (p.dst_port || '-') + '</span>';
+                    html += '<span style="color:rgba(255,255,255,0.3);margin-left:auto;flex-shrink:0">' + p.length + 'B' + flags + '</span>';
+                    html += '</div>';
+                    if (p.domain) html += '<div class="row2">域名: ' + p.domain + '</div>';
+                    html += '</div>';
+                });
+                list.html(html);
+                loadStatSummary();
+            });
+        }
+
+        function loadStatSummary() {
+            $.get('/api/stats', function (d) {
+                $('#stat-total-packets').text((d.total_packets || 0).toLocaleString());
+                $('#stat-total-sessions').text((d.total_sessions || 0).toLocaleString());
+                $('#stat-inbound-ips').text((d.inbound_ips || 0).toLocaleString());
+                $('#stat-outbound-ips').text((d.outbound_ips || 0).toLocaleString());
+                $('#stat-local-ips').text((d.local_ips || 0).toLocaleString());
+                var protos = d.protocol_dist || [];
+                $('#stat-protocols').text(protos.length + ' 种');
+            });
+        }
+
+        function loadSessions(offset) {
+            if (offset !== undefined) currentPage.sessions = offset;
+            var params = {
+                limit: sessLimit, offset: currentPage.sessions * sessLimit,
+                srcIp: $('#sess-srcIp').val(),
+                protocol: $('#sess-protocol').val(),
+                direction: $('#sess-direction').val(),
+                dstPort: $('#sess-dstPort').val(),
+                domain: $('#sess-domain').val()
+            };
+            $.get('/api/sessions', params, function (d) {
+                var tbody = $('#sessTable');
+                if (!d.data || d.data.length === 0) { tbody.html('<tr><td colspan="10" class="empty">暂无数据</td></tr>'); $('#sessPagination').html(''); return; }
+                var html = '';
+                d.data.forEach(function (s) {
+                    html += '<tr>';
+                    html += '<td class="ip-cell">' + s.session_ip + '</td>';
+                    html += '<td><span class="tag tag-' + s.protocol.toLowerCase() + '">' + s.protocol + '</span></td>';
+                    html += '<td class="port-cell">' + (s.dst_port || '-') + '</td>';
+                    html += '<td><span class="dir-tag dir-' + s.direction + '">' + (s.direction === 'inbound' ? '入站' : (s.direction === 'outbound' ? '出站' : '本地')) + '</span></td>';
+                    html += '<td class="domain-cell" title="' + (s.domain || '') + '">' + (s.domain || '-') + '</td>';
+                    html += '<td>' + fmtTime(s.first_seen) + '</td>';
+                    html += '<td>' + fmtTime(s.last_seen) + '</td>';
+                    html += '<td>' + (s.duration_seconds || '<1') + '</td>';
+                    html += '<td>' + s.packet_count + '</td>';
+                    html += '<td>' + fmtBytes(s.total_bytes) + '</td>';
+                    html += '</tr>';
+                });
+                tbody.html(html);
+                renderPagination('sessPagination', d.total, sessLimit, currentPage.sessions, loadSessions);
+            });
+        }
+
+        function loadHistory(offset) {
+            if (offset !== undefined) currentPage.history = offset;
+            var startTime = $('#hist-start').val();
+            var endTime = $('#hist-end').val();
+            if (startTime) startTime = startTime.replace('T', ' ') + ':00';
+            if (endTime) endTime = endTime.replace('T', ' ') + ':59';
+            var params = {
+                limit: histLimit, offset: currentPage.history * histLimit,
+                srcIp: $('#hist-srcIp').val(),
+                protocol: $('#hist-protocol').val(),
+                direction: $('#hist-direction').val(),
+                dstPort: $('#hist-dstPort').val(),
+                domain: $('#hist-domain').val(),
+                startTime: startTime,
+                endTime: endTime
+            };
+            $.get('/api/packets', params, function (d) {
+                var tbody = $('#histTable');
+                if (!d.data || d.data.length === 0) { tbody.html('<tr><td colspan="10" class="empty">暂无数据</td></tr>'); $('#histPagination').html(''); return; }
+                var html = '';
+                d.data.forEach(function (p) {
+                    html += '<tr>';
+                    html += '<td style="font-family:monospace;font-size:0.75rem;color:rgba(255,255,255,0.5)">' + fmtTime(p.timestamp) + '</td>';
+                    html += '<td class="ip-cell">' + p.src_ip + '</td>';
+                    html += '<td class="ip-cell">' + p.dst_ip + '</td>';
+                    html += '<td><span class="tag tag-' + p.protocol.toLowerCase() + '">' + p.protocol + '</span></td>';
+                    html += '<td class="port-cell">' + (p.src_port || '-') + '</td>';
+                    html += '<td class="port-cell">' + (p.dst_port || '-') + '</td>';
+                    html += '<td><span class="dir-tag dir-' + p.direction + '">' + (p.direction === 'inbound' ? '入站' : (p.direction === 'outbound' ? '出站' : '本地')) + '</span></td>';
+                    html += '<td class="domain-cell" title="' + (p.domain || '') + '">' + (p.domain || '-') + '</td>';
+                    html += '<td>' + p.length + '</td>';
+                    html += '<td style="color:rgba(255,255,0.4);font-size:0.7rem">' + fmtFlags(p.flags) + '</td>';
+                    html += '</tr>';
+                });
+                tbody.html(html);
+                renderPagination('histPagination', d.total, histLimit, currentPage.history, loadHistory);
+            });
+        }
+
+        function loadStats() {
+            $.get('/api/stats', function (d) {
+                var topIn = d.top_inbound || [];
+                var maxIn = 1;
+                topIn.forEach(function (i) { if (i.count > maxIn) maxIn = i.count; });
+                var html = '';
+                topIn.forEach(function (i) {
+                    html += '<div class="chart-bar">';
+                    html += '<span class="bar-label" title="' + i.src_ip + ' (' + (i.domains || '-') + ')">' + i.src_ip + ' <span style="color:#a78bfa;font-size:0.7rem">' + (i.domains || '') + '</span></span>';
+                    html += '<div class="bar-track"><div class="bar-fill" style="width:' + (i.count / maxIn * 100).toFixed(1) + '%"></div>';
+                    html += '<span class="bar-value">' + i.count + '包 / ' + fmtBytes(i.total_bytes) + '</span></div>';
+                    html += '</div>';
+                });
+                $('#topInboundChart').html(html || '<div class="empty">暂无入站数据</div>');
+
+                var topOut = d.top_outbound || [];
+                var maxOut = 1;
+                topOut.forEach(function (i) { if (i.count > maxOut) maxOut = i.count; });
+                html = '';
+                topOut.forEach(function (i) {
+                    html += '<div class="chart-bar">';
+                    html += '<span class="bar-label" title="' + i.dst_ip + ' (' + (i.domains || '-') + ')">' + i.dst_ip + ' <span style="color:#a78bfa;font-size:0.7rem">' + (i.domains || '') + '</span></span>';
+                    html += '<div class="bar-track"><div class="bar-fill" style="width:' + (i.count / maxOut * 100).toFixed(1) + '%;background:linear-gradient(90deg,#f87171,#ef4444)"></div>';
+                    html += '<span class="bar-value">' + i.count + '包 / ' + fmtBytes(i.total_bytes) + '</span></div>';
+                    html += '</div>';
+                });
+                $('#topOutboundChart').html(html || '<div class="empty">暂无出站数据</div>');
+
+                var protoDist = d.protocol_dist || [];
+                var maxProto = 1;
+                protoDist.forEach(function (p) { if (p.count > maxProto) maxProto = p.count; });
+                html = '';
+                protoDist.forEach(function (p) {
+                    html += '<div class="chart-bar">';
+                    html += '<span class="bar-label">' + p.protocol + '</span>';
+                    html += '<div class="bar-track"><div class="bar-fill" style="width:' + (p.count / maxProto * 100).toFixed(1) + '%"></div>';
+                    html += '<span class="bar-value">' + p.count + '包</span></div>';
+                    html += '</div>';
+                });
+                $('#protoChart').html(html || '<div class="empty">暂无数据</div>');
+            });
+        }
+
+        function renderPagination(id, total, limit, current, fn) {
+            var pages = Math.ceil(total / limit);
+            if (pages <= 1) { $('#' + id).html(''); return; }
+            var html = '<button ' + (current === 0 ? 'disabled' : '') + ' onclick="' + fn.name + '(' + (current - 1) + ')">上一页</button>';
+            html += '<span>' + (current + 1) + ' / ' + pages + ' (共' + total + '条)</span>';
+            html += '<button ' + (current >= pages - 1 ? 'disabled' : '') + ' onclick="' + fn.name + '(' + (current + 1) + ')">下一页</button>';
+            $('#' + id).html(html);
+        }
+    </script>
+</body>
+
+</html>
