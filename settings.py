@@ -50,6 +50,11 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'data' / 'app.db',
+        'OPTIONS': {
+            'transaction_mode': 'IMMEDIATE',  # 写事务立即拿 RESERVED 锁，串行排队
+            'timeout': 30,                    # 连接级 busy_timeout=30000ms（原生效，不写单位）
+            'init_command': 'PRAGMA journal_mode=WAL;',  # WAL 模式作为基础
+        },
     }
 }
 

@@ -425,12 +425,13 @@ def _init_daemon():
     global capture_enabled
     capture_enabled = True
 
+    # WAL / busy_timeout 已由 settings.py 的 DATABASES OPTIONS 统一配置，
+    # 每个新连接自动生效（timeout=30、init_command=PRAGMA journal_mode=WAL），
+    # 无需在此重复设置。
     try:
-        cursor = connection.cursor()
-        cursor.execute('PRAGMA journal_mode=WAL;')
-        cursor.execute('PRAGMA busy_timeout=30000;')
+        connection.ensure_connection()
     except Exception as e:
-        print(f"[DB] WAL 设置失败: {e}", flush=True)
+        print(f"[DB] 连接检查失败: {e}", flush=True)
 
     import platform
     if platform.system() != 'Windows':

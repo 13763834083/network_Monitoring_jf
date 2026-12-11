@@ -23,6 +23,10 @@
 
 抓包和控制完全解耦，daemon 是唯一写入 SQLite 的进程，Django 多 worker 只读不写，无 `database is locked`。
 
+> 说明：Django 侧存在两处写库操作（首次登录写入密码、`api_reset` 清空数据），
+> 已通过 `settings.py` 的 `DATABASES.OPTIONS` 为所有连接统一设置 WAL 与 30 秒
+> busy_timeout，避免与 daemon 写并发时超时。详见下方「数据库并发配置」。
+
 ## 系统要求
 
 ### Linux
@@ -139,6 +143,7 @@ stop_debug.bat     # 调试模式
 ```
 报文关系可视化_python/
 ├── manage.py                         # Django 管理脚本
+├── VERSION                           # 版本号
 ├── requirements.txt                  # Python 依赖
 ├── settings.py                       # Django 配置
 ├── urls.py                           # 路由配置
@@ -148,7 +153,6 @@ stop_debug.bat     # 调试模式
 ├── capture/
 │   ├── capture_daemon.py             # 独立抓包进程（FastAPI + Scapy）
 │   ├── daemon_client.py              # Django 端 HTTP 控制客户端
-│   ├── capture_engine.py             # 纯工具函数（兼容旧引用）
 │   ├── models.py                     # 数据模型
 │   ├── views.py                      # Web 视图
 │   └── apps.py                       # App 配置
@@ -210,13 +214,62 @@ stop_debug.bat     # 调试模式
 - 数据库存储本地时间
 
 ### 6. database is locked 错误
-- 新架构已解决此问题是。daemon 是唯一写入者，Django 只读不写。
+- 新架构已解决此问题。daemon 是唯一写入者，Django 日常只读。
+- WAL 模式下读不阻塞写、写不阻塞读，daemon 写与 Django 读不会互相加锁。
+- 唯一并发写场景是 Django 的 `api_reset`（清空数据）与 daemon 写并发，
+  已由 `DATABASES.OPTIONS` 的 `timeout: 30` 统一兜底。
+
+### 7. daemon 日志刷 `[DNS] getaddrinfo 失败`
+- 含义：该域名在系统 DNS 中解析不到（`EAI_NONAME`），属正常网络现象。
+  - 抓 `any` 网卡会收到大量过期域名、内网专属域名、CDN 探测流量。
+  - 解析失败不影响抓包与写库，该 IP 的域名列显示为 `-`。
+  - 解析成功的域名会写入 `dns_map` 表，并回填历史 `packets`/`sessions` 的
+    `domain` 字段，因此页面上的域名可能「先空后补」。
+- 首页关系图的域名标签直接查 `dns_map` 表，与 `packets.domain` 字段来源不同。
+
+## 数据库并发配置
+
+SQLite 的 `busy_timeout` 是**连接级**属性，`journal_mode=WAL` 是**数据库文件级**属性。
+两者都必须在 `settings.py` 中统一配置，才能让每个进程的每个新连接都继承，
+而不是只在 daemon 启动时给单个连接打一次 `PRAGMA`。
+
+```python
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': BASE_DIR / 'data' / 'app.db',
+        'OPTIONS': {
+            'transaction_mode': 'IMMEDIATE',  # 写事务立即拿 RESERVED 锁，串行排队
+            'timeout': 30,                    # 连接级 busy_timeout=30000ms
+            'init_command': 'PRAGMA journal_mode=WAL;',  # WAL 模式作为基础
+        },
+    }
+}
+```
+
+- `timeout` 是 Python `sqlite3.connect()` 的原生参数，Django 透传，等效 `PRAGMA busy_timeout`。
+- `init_command` 由 Django 对**每个新连接**执行，`daemon` 无需再手动设置 `PRAGMA`。
+- `transaction_mode: IMMEDIATE` 让 Django 侧写操作一开始就拿写锁，避免升级锁时失败。
+- 生效范围覆盖 uwsgi（多进程多线程）、waitress、runserver 及 capture daemon。
+
+## 更新日志
+
+### v0.1.1
+- **数据库并发**：WAL 与 busy_timeout 改由 `settings.py` 的 `DATABASES.OPTIONS`
+  统一配置（`transaction_mode=IMMEDIATE`、`timeout=30`、`init_command=PRAGMA journal_mode=WAL`），
+  覆盖 uwsgi / waitress / runserver / daemon 的所有新连接；
+  移除 `capture_daemon.py` 中重复的单连接 `PRAGMA` 设置。
+- **文档**：修正「Django 只读不写」的不准确表述，补充 `api_reset` 写路径说明；
+  新增「数据库并发配置」章节；补充 `[DNS] getaddrinfo 失败` 常见问题。
+
+### v0.1
+- 首个版本。
 
 ## 技术栈
 - **后端**：Python 3.10+ / Django 6.x
 - **抓包**：Scapy 2.7+ → SQLite（daemon 独立进程）
 - **控制 API**：FastAPI + uvicorn（daemon 内置）
-- **数据库**：SQLite（WAL 模式，单写多读）
+- **数据库**：SQLite（WAL 模式，单写多读，全连接 30s busy_timeout）
 - **前端**：Django 模板 + jQuery + 自定义 CSS
 - **Linux 服务**：uwsgi（Django）+ uvicorn（daemon）
 - **Windows 服务**：waitress（Django）+ uvicorn（daemon）
